@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>チャットログ JSON コンバーター</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.tailwindcss.com" defer></script>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased">
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-xs">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-sm">
+          { }
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900">
+            チャットログ JSON コンバーター
+          </h1>
+          <p class="text-xs text-slate-500 hidden sm:block">
+            相手は状況説明を <code class="text-indigo-600 font-medium">scene</code> に分離・自分は改行込みで <code class="text-indigo-600 font-medium">message</code> に統合
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button
+          id="btnLoadSample"
+          type="button"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:scale-[0.99] transition"
+        >
+          サンプル復元
+        </button>
+        <button
+          id="btnClearLog"
+          type="button"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-xl border border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-[0.99] transition"
+        >
+          ログクリア
+        </button>
+        <button
+          id="btnConvert"
+          type="button"
+          class="px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm active:scale-[0.99] transition flex items-center gap-1.5"
+        >
+          <span>JSONに変換</span>
+          <span class="text-xs opacity-80">⌘↵</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- トースト通知エリア -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- メイン2カラムレイアウト -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- 左カラム: キャラクター選択・メタ設定・ログ入力 -->
+    <section class="lg:col-span-6 flex flex-col gap-4">
+
+      <!-- キャラクター＆メタ情報カード -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+            キャラクター選択＆メタ情報
+          </h2>
+          <button
+            id="btnToggleCharManager"
+            type="button"
+            class="text-xs font-medium text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition"
+          >
+            キャラクター管理（追加・編集）
+          </button>
+        </div>
+
+        <!-- 自分（myId）と相手（partnerId）の入力・プリセット選択 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- 自分 -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+            <div class="text-xs font-bold text-slate-700">
+              自分（<code class="text-indigo-600">myId</code> / 統合出力）
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="inputMyId" class="block text-[11px] font-medium text-slate-600 mb-1">
+                  ID（出力用）
+                </label>
+                <input
+                  id="inputMyId"
+                  type="text"
+                  placeholder="例: kaoru"
+                  class="code-font w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 outline-none"
+                />
+              </div>
+              <div>
+                <label for="inputMyName" class="block text-[11px] font-medium text-slate-600 mb-1">
+                  表記（ログ・表示名）
+                </label>
+                <input
+                  id="inputMyName"
+                  type="text"
+                  placeholder="例: かおる"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 outline-none"
+                />
+              </div>
+            </div>
+            <div id="quickMyIdChips" class="flex flex-wrap gap-1 pt-0.5"></div>
+            <p class="text-[11px] text-slate-500">
+              状況説明も会話も1つの <code class="bg-slate-100 px-1 rounded">message</code>（改行保持）
+            </p>
+          </div>
+
+          <!-- 相手 -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+            <div class="text-xs font-bold text-slate-700">
+              相手（<code class="text-rose-600">partnerId</code> / scene分離）
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="inputPartnerId" class="block text-[11px] font-medium text-slate-600 mb-1">
+                  ID（出力用）
+                </label>
+                <input
+                  id="inputPartnerId"
+                  type="text"
+                  placeholder="例: keika"
+                  class="code-font w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-500 outline-none"
+                />
+              </div>
+              <div>
+                <label for="inputPartnerName" class="block text-[11px] font-medium text-slate-600 mb-1">
+                  表記（ログ・表示名）
+                </label>
+                <input
+                  id="inputPartnerName"
+                  type="text"
+                  placeholder="例: 佳華"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-500 outline-none"
+                />
+              </div>
+            </div>
+            <div id="quickPartnerIdChips" class="flex flex-wrap gap-1 pt-0.5"></div>
+            <p class="text-[11px] text-slate-500">
+              <code class="bg-slate-100 px-1 rounded">*...*</code> 等の状況説明を単独 <code class="bg-slate-100 px-1 rounded">scene</code> に分離
+            </p>
+          </div>
+        </div>
+
+        <!-- 折り畳み式キャラクター追加・編集パネル -->
+        <div id="charManagerPanel" class="hidden rounded-xl border border-indigo-100 bg-indigo-50/40 p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-900">キャラクター一覧・追加 / 編集</span>
+            <span class="text-[11px] text-slate-500">ID・表示名・アバターURLを設定</span>
+          </div>
+
+          <div id="characterListChips" class="flex flex-wrap gap-1.5"></div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">ID（英小文字推奨）
+              <input
+                id="charInputId"
+                type="text"
+                placeholder="例: sora"
+                class="code-font w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500"
+              />
+            </label>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">表示名
+              <input
+                id="charInputName"
+                type="text"
+                placeholder="例: ソラ"
+                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500"
+              /></label>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">アバターURL
+              <input
+                id="charInputAvatar"
+                type="text"
+                placeholder="images/sora.png"
+                class="code-font w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500"
+              /></label>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2">
+            <button
+              id="btnResetCharForm"
+              type="button"
+              class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+            >
+              入力クリア
+            </button>
+            <button
+              id="btnSaveCharacter"
+              type="button"
+              class="px-3 py-1 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+            >
+              追加 / 更新
+            </button>
+          </div>
+        </div>
+
+        <!-- スレッド・シーンメタ情報 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+          <div>
+            <label for="inputThreadId" class="block text-xs font-medium text-slate-600 mb-1">
+              スレッド ID（<code class="text-slate-500">thread.id</code>）
+            </label>
+            <input
+              id="inputThreadId"
+              type="text"
+              class="code-font w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+            />
+          </div>
+          <div>
+            <label for="inputThreadTitle" class="block text-xs font-medium text-slate-600 mb-1">
+              スレッドタイトル（<code class="text-slate-500">thread.title</code>）
+            </label>
+            <input
+              id="inputThreadTitle"
+              type="text"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+            />
+          </div>
+          <div>
+            <label for="inputSceneId" class="block text-xs font-medium text-slate-600 mb-1">
+              シーン ID（<code class="text-slate-500">scene.id</code>）
+            </label>
+            <input
+              id="inputSceneId"
+              type="text"
+              class="code-font w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+            />
+          </div>
+          <div>
+            <label for="inputSceneTitle" class="block text-xs font-medium text-slate-600 mb-1">
+              シーンタイトル（<code class="text-slate-500">scene.title</code>）
+            </label>
+            <input
+              id="inputSceneTitle"
+              type="text"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- パースオプション -->
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 border-t border-slate-100 text-xs text-slate-600">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              id="optIncludeTimestamp"
+              type="checkbox"
+              checked
+              class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>タイムスタンプ（<code class="text-slate-500">timestamp</code>）を出力</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              id="optKeepDuplicateTimestamp"
+              type="checkbox"
+              checked
+              class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span>同一ブロック内の連続ログにも同じタイムスタンプを付与</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              id="optParseHonshin"
+              type="checkbox"
+              class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span><code class="text-slate-500">【本心】</code>等の明示タグを <code class="text-slate-500">honshin</code> に変換</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- ログ入力カード -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <label for="rawLogInput" class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>元ログテキスト入力</span>
+          </label>
+          <span id="logStatsBadge" class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+            0 行
+          </span>
+        </div>
+
+        <label class="block text-[11px] font-medium text-slate-600 mb-1">ID（英小文字推奨）
+          <textarea
+            id="rawLogInput"
+            rows="22"
+            placeholder="[2025-02-03 22:39:52] かおる: こんにちは
+  [2025-02-03 22:39:52] 佳華: *微笑む*
+
+  元気にしてた？"
+            class="code-font w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-xs sm:text-[13px] leading-relaxed text-slate-800 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition resize-y"
+          ></textarea>
+        </label>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>対応形式: <code class="bg-slate-100 px-1 rounded">[YYYY-MM-DD HH:MM:SS] 名前: 本文</code> / <code class="bg-slate-100 px-1 rounded">[HH:MM] 名前: 本文</code> / <code class="bg-slate-100 px-1 rounded">名前: 本文</code></span>
+          <span id="detectedSpeakersHint" class="font-medium text-slate-600"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右カラム: JSON出力＆チャット風プレビュー -->
+    <section class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col gap-4">
+
+      <!-- 上部コントロール: 出力形式＆タブ切り替え -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+        <div class="inline-flex rounded-xl bg-slate-100 p-1 self-start">
+          <button
+            id="tabJson"
+            type="button"
+            data-tab="json"
+            class="tab-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-white text-indigo-600 shadow-xs transition"
+          >
+            JSON 出力
+          </button>
+          <button
+            id="tabPreview"
+            type="button"
+            data-tab="preview"
+            class="tab-btn px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition"
+          >
+            チャット＆ログ検証プレビュー
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="selectOutputFormat" class="text-xs font-medium text-slate-600">出力形式:</label>
+          <select
+            id="selectOutputFormat"
+            class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:bg-white focus:border-indigo-500 outline-none"
+          >
+            <option value="logs">ChatLog[]（配列のみ）</option>
+            <option value="scene">ChatScene（シーン構造）</option>
+            <option value="thread">ChatThread（スレッド構造）</option>
+            <option value="store">ChatStore（ストア全体）</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 変換結果カウントバー -->
+      <div id="resultSummaryBar" class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-semibold text-slate-700">生成ログ数: <strong id="countTotal" class="text-indigo-600">0</strong></span>
+          <span class="text-slate-600">message: <strong id="countMessage" class="text-slate-900">0</strong></span>
+          <span class="text-slate-600">scene: <strong id="countScene" class="text-rose-600">0</strong></span>
+          <span id="countHonshinWrap" class="hidden text-slate-600">honshin: <strong id="countHonshin" class="text-amber-600">0</strong></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            id="btnCopyJson"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition flex items-center gap-1"
+          >
+            <span>JSON コピー</span>
+          </button>
+          <button
+            id="btnDownloadJson"
+            type="button"
+            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition flex items-center gap-1"
+          >
+            <span>.json DL</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- パネル1: JSONコード表示 -->
+      <div id="panelJson" class="flex flex-col">
+        <pre
+          id="jsonOutputCode"
+          class="code-font w-full h-[560px] overflow-auto rounded-xl bg-slate-900 text-slate-100 p-4 text-xs leading-relaxed selection:bg-indigo-500/40"
+        ></pre>
+      </div>
+
+      <!-- パネル2: チャット＆ログ検証プレビュー -->
+      <div id="panelPreview" class="hidden flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+            自分（<span id="legendMyName"></span>）= 右側・改行込み message
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+            相手（<span id="legendPartnerName"></span>）= 左側 message
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+            分離された <code class="font-semibold text-rose-600">scene</code> ブロック
+          </span>
+        </div>
+
+        <div
+          id="previewContainer"
+          class="w-full h-[508px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+        ></div>
+      </div>
+
+    </section>
+  </main>
+
+  <script src="./js/presets.js" defer></script>
+  <script src="./js/parser.js" defer></script>
+  <script src="./js/app.js" defer></script>
+</body>
+</html>
